@@ -1,0 +1,38 @@
+# Tablero de XP · Inglés II · Cómo publicarlo (unos 10 minutos)
+
+Funciona igual que la app del Reto de Bolsa: vive gratis en **Streamlit Community Cloud** y guarda los datos en una **hoja de Google** que tú puedes abrir y corregir.
+
+## 1. La hoja de Google
+1. Crea una hoja vacía en Google Drive llamada "Tablero XP Inglés II" y copia su ID (el texto entre `/d/` y `/edit` en el enlace).
+2. **Reutiliza la cuenta de servicio del Reto de Bolsa**: comparte la hoja como **Editor** con el mismo correo que termina en `iam.gserviceaccount.com`. Así no tienes que crear nada en Google Cloud.
+
+## 2. Publicar la app
+1. Sube esta carpeta a un repositorio de GitHub (por ejemplo `tablero-xp-ingles`).
+2. En https://share.streamlit.io: "Create app", elige el repositorio, la rama `main` y el archivo `app.py`.
+3. En **Advanced settings > Secrets** pega lo mismo que en el Reto de Bolsa, cambiando solo `admin_password` (si quieres) y `sheet_key` por el ID de la hoja nueva.
+4. Deploy. La app crea sola las pestañas `alumnos`, `xp` y `config` en la hoja.
+
+## 3. Antes del Level 1 (15 de enero)
+- Abre la app, escribe tu contraseña en la barra lateral (en el celular, la flecha `>>` de arriba a la izquierda) y entra al **modo docente**.
+- Pestaña **Alumnos**: pega la lista, una línea por alumno: `Nombre Apellido, Clan`. Si los clanes aún no tienen nombre, ponles 1 a 6 y luego los cambias en la tabla.
+- Pestaña **Ajustes**: parcial en curso = 1, meta = 120 XP.
+
+## En clase
+- **Clase > Uno por uno**: un toque por alumno (💬 +10 participación, ⚔️ +20 Boss battle, 🎟️ +5 exit ticket, 🎤 +15 Replay, 💔 −10).
+- **A varios a la vez**: elige varios alumnos y una acción (útil para exit tickets). Si eliges un clan, aparece el botón "Todo el clan ganó el reto".
+- ¿Te equivocaste? **Deshacer el último movimiento**.
+- Proyecta la vista pública (la misma liga sin entrar como docente): se actualiza sola cada 20 segundos.
+- Los alumnos abren la misma liga en su celular, sin cuenta: ven el ranking y en **Mi perfil** buscan su nombre para ver su nivel, sus logros y su historial.
+
+## Al cerrar cada parcial
+- **Calificaciones**: elige el parcial y descarga el CSV con la participación sobre 20 (XP ÷ meta, con tope).
+- **Ajustes**: cambia el parcial en curso a 2 (y luego a 3). El ranking "Todo el curso" sigue sumando todo.
+
+## Probar en tu computadora (opcional)
+```
+pip install -r requirements.txt
+ADMIN_PASSWORD=profe streamlit run app.py
+```
+Sin secrets, guarda los datos en la carpeta `data/`.
+
+Nota: la app se duerme si nadie la abre en varios días; ábrela 5 minutos antes de clase, como el Reto de Bolsa.

@@ -1,0 +1,87 @@
+# -*- coding: utf-8 -*-
+"""Reglas del juego de Inglés II: XP, niveles, logros y conversión a calificación."""
+import pandas as pd
+
+# Acciones de la tabla de XP de la guía docente (nombre, puntos)
+ACCIONES = [
+    ("Participación", 10),
+    ("Boss battle", 20),
+    ("Ganó reto", 10),
+    ("Exit ticket", 5),
+    ("Replay", 15),
+    ("Penalización", -10),
+]
+ICONOS = {"Participación": "💬", "Boss battle": "⚔️", "Ganó reto": "🏆", "Exit ticket": "🎟️",
+          "Replay": "🎤", "Penalización": "💔"}
+
+NIVELES = [(0, "Rookie"), (100, "Explorer"), (250, "Warrior"), (450, "Hero"), (700, "Legend")]
+META_DEFAULT = 120   # XP por parcial para tener el 20% completo
+PESO = 20            # % de la calificación del parcial
+
+
+def nivel(xp):
+    """(nombre, número 1-5, xp del nivel, xp del siguiente o None)."""
+    idx = 0
+    for i, (minimo, _) in enumerate(NIVELES):
+        if xp >= minimo:
+            idx = i
+    sig = NIVELES[idx + 1][0] if idx + 1 < len(NIVELES) else None
+    return NIVELES[idx][1], idx + 1, NIVELES[idx][0], sig
+
+
+def progreso(xp):
+    """Fracción 0-1 hacia el siguiente nivel."""
+    _, _, base, sig = nivel(xp)
+    if sig is None:
+        return 1.0
+    return max(0.0, min(1.0, (xp - base) / (sig - base)))
+
+
+def totales(alumnos, xp, parcial=None):
+    """DataFrame id, nombre, clan, xp (total o de un parcial), ordenado."""
+    x = xp if parcial in (None, "Todos") else xp[xp["parcial"] == str(parcial)]
+    suma = x.groupby("alumno")["puntos"].sum() if not x.empty else pd.Series(dtype=float)
+    df = alumnos.copy()
+    df["xp"] = df["id"].map(suma).fillna(0).astype(int)
+    return df.sort_values(["xp", "nombre"], ascending=[False, True]).reset_index(drop=True)
+
+
+def clanes(tot):
+    if tot.empty:
+        return pd.DataFrame(columns=["clan", "xp", "integrantes", "promedio"])
+    g = tot.groupby("clan").agg(xp=("xp", "sum"), integrantes=("id", "count")).reset_index()
+    g["promedio"] = (g["xp"] / g["integrantes"]).round(0).astype(int)
+    return g.sort_values("xp", ascending=False).reset_index(drop=True)
+
+
+def logros(alumno_id, alumnos, xp):
+    """Lista de (emoji, nombre, descripción) que el alumno ya desbloqueó."""
+    mine = xp[xp["alumno"] == alumno_id]
+    out = []
+    if (mine["motivo"] == "Participación").any():
+        out.append(("🗣️", "First words", "Primera participación voluntaria"))
+    if (mine["motivo"] == "Boss battle").sum() >= 5:
+        out.append(("💬", "Chatterbox", "5 Boss battles completos"))
+    if (mine["motivo"] == "Replay").sum() >= 3:
+        out.append(("🎤", "Showtime", "Pasó 3 veces al Replay"))
+    if (mine["motivo"] == "Ganó reto").sum() >= 3:
+        out.append(("🏆", "Champion", "Su clan ganó 3 retos"))
+    # Clan MVP: el que más XP aporta a su clan en algún parcial
+    me = alumnos[alumnos["id"] == alumno_id]
+    if not me.empty and not xp.empty:
+        clan = me.iloc[0]["clan"]
+        for p in sorted(set(xp["parcial"])):
+            t = totales(alumnos[alumnos["clan"] == clan], xp, p)
+            if not t.empty and t.iloc[0]["id"] == alumno_id and t.iloc[0]["xp"] > 0:
+                out.append(("👑", f"Clan MVP P{p}", f"El que más XP aportó a {clan} en el parcial {p}"))
+    total = int(mine["puntos"].sum())
+    if total >= 700:
+        out.append(("🌟", "Legend", "Llegó a 700 XP"))
+    return out
+
+
+def calificaciones(alumnos, xp, parcial, meta=META_DEFAULT):
+    """Participación (sobre 20) = min(XP del parcial / meta, 1) × 20."""
+    t = totales(alumnos, xp, parcial)
+    t["participacion_20"] = (t["xp"].clip(lower=0) / float(meta)).clip(upper=1).mul(PESO).round(1)
+    return t.sort_values(["clan", "nombre"]).reset_index(drop=True)
