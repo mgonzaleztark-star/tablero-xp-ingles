@@ -13,8 +13,9 @@ TABLES = {
     "alumnos": ["id", "nombre", "clan", "clase"],
     "xp": ["id", "fecha", "alumno", "puntos", "motivo", "parcial"],
     "config": ["clave", "valor"],
+    "diagnostico": ["id", "fecha", "nombre", "carrera", "autoevaluacion", "respuestas", "puntaje", "nivel"],
 }
-NUMERIC = {"puntos"}
+NUMERIC = {"puntos", "puntaje"}
 
 
 def _secrets():

@@ -37,3 +37,8 @@ ADMIN_PASSWORD=profe streamlit run app.py
 Sin secrets, guarda los datos en la carpeta `data/`.
 
 Nota: la app se duerme si nadie la abre en varios días; ábrela 5 minutos antes de clase, como el Reto de Bolsa.
+
+## Quest 0 · Diagnóstico
+- Los alumnos lo contestan en la pestaña **🧪 Quest 0** del tablero, o directo con la liga `TU-LIGA/?quest=diagnostic` (la del código QR).
+- En modo docente, pestaña **🧪 Diagnóstico**: QR para descargar, resultados por alumno (puntaje, nivel Rookie/Explorer/Warrior, aciertos por sección), promedio del grupo y las preguntas que más fallaron. Las respuestas se guardan en la hoja `diagnostico` de tu Google Sheet (se crea sola).
+- Si después de actualizar ves un error, en Streamlit: Manage app → ⋮ → Reboot app.

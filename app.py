@@ -9,6 +9,7 @@ import pandas as pd
 import streamlit as st
 
 import storage as db
+import diagnostico as dg
 from logic import (ACCIONES, ICONOS, META_DEFAULT, BONO_EQUIPO, BONO_CAMPEON, bonos_clan,
                    CLASES, CURAR, norm_clase, emoji_clase, puntos_con_clase, puede_curar, nivel, progreso, totales, clanes, logros, calificaciones)
 
@@ -194,13 +195,99 @@ def reglas():
 
 def view_publica():
     header()
-    t1, t2, t3 = st.tabs(["🏆 Ranking", "👤 Mi perfil", "📜 Reglas"])
+    t1, t2, t3, t4 = st.tabs(["🏆 Ranking", "👤 Mi perfil", "📜 Reglas", "🧪 Quest 0"])
     with t1:
         tablero_publico()
     with t2:
         mi_perfil()
     with t3:
         reglas()
+    with t4:
+        quest_diagnostico()
+
+
+# ---------- Quest 0 · diagnóstico ----------
+def quest_diagnostico():
+    st.markdown("#### 🧪 Quest 0 · Diagnostic")
+    if st.session_state.get("diag_hecho"):
+        p, nv, msg, sec = st.session_state["diag_hecho"]
+        st.markdown(f"""<div class="card top1"><div class="row"><span class="rank">{p}/15</span>
+          <div><span class="name">LEVEL: {nv.upper()}</span><div class="meta">{esc(msg)}</div></div></div></div>""",
+                    unsafe_allow_html=True)
+        st.caption(" · ".join(f"{dg.SECCIONES[k]}: {v}/5" for k, v in sec.items()))
+        st.success("¡Listo! Tus respuestas ya le llegaron a Mike. No cuenta para calificación.")
+        return
+    st.caption("15 quick questions · no grade · it only helps us know your level. Sin diccionario ni traductor 😉")
+    with st.form("diag"):
+        nombre = st.text_input("Your name (nombre y apellido)")
+        carrera = st.text_input("Your major (carrera)")
+        auto = st.select_slider("How do you feel about your English?", options=["1 😰", "2 😕", "3 🙂", "4 😃", "5 😎"], value="3 🙂")
+        resp = []
+        for i, (sec, q, opts, _) in enumerate(dg.PREGUNTAS):
+            resp.append(st.radio(f"**{i + 1}.** {q}", range(len(opts)), format_func=lambda j, o=opts: o[j],
+                                 index=None, key=f"dq{i}"))
+        enviar = st.form_submit_button("SUBMIT", type="primary", width="stretch")
+    if enviar:
+        faltan = [str(i + 1) for i, r in enumerate(resp) if r is None]
+        if not nombre.strip():
+            st.error("Escribe tu nombre.")
+            return
+        if faltan:
+            st.error("Te faltan las preguntas " + ", ".join(faltan) + ".")
+            return
+        p, sec, texto = dg.calificar(resp)
+        nv, msg = dg.nivel_diag(p)
+        db.append("diagnostico", {"id": uuid.uuid4().hex[:8], "fecha": now().strftime("%Y-%m-%d %H:%M"),
+                                  "nombre": nombre.strip(), "carrera": carrera.strip(), "autoevaluacion": auto[0],
+                                  "respuestas": texto, "puntaje": p, "nivel": nv})
+        st.session_state["diag_hecho"] = (p, nv, msg, sec)
+        st.rerun()
+
+
+def qr_png(url):
+    import io
+    import segno
+    buf = io.BytesIO()
+    segno.make(url, error="m").save(buf, kind="png", scale=14, border=2, dark="#14123A", light="#FFFFFF")
+    return buf.getvalue()
+
+
+def panel_diagnostico():
+    base = str(getattr(st.context, "url", "") or "").split("?")[0].rstrip("/")
+    st.markdown("##### 📱 Código QR para la diapositiva 4")
+    url = st.text_input("Liga del diagnóstico", value=f"{base}/?quest=diagnostic" if base else "",
+                        help="Es la liga de tu tablero con ?quest=diagnostic al final.")
+    if url:
+        png = qr_png(url)
+        c1, c2 = st.columns([1, 2])
+        c1.image(png, width=220)
+        c2.download_button("Descargar QR (PNG)", png, file_name="qr_diagnostico.png", mime="image/png")
+        c2.caption("Pégalo en el recuadro QR CODE de la diapositiva 4 del Level 1. "
+                   "Los alumnos lo escanean y les abre directo el diagnóstico.")
+    st.divider()
+    d = db.read("diagnostico")
+    if d.empty:
+        st.info("Todavía nadie ha contestado el diagnóstico.")
+        return
+    d = d.copy()
+    d["puntaje"] = d["puntaje"].round().astype(int)
+    for k, nombre_s in dg.SECCIONES.items():
+        d[nombre_s] = d["respuestas"].map(lambda t, k=k: dg.desglose(t)[k])
+    a, b, c = st.columns(3)
+    a.metric("Respuestas", len(d))
+    b.metric("Promedio del grupo", f"{d['puntaje'].mean():.1f} / 15")
+    c.metric("Autoevaluación promedio", f"{pd.to_numeric(d['autoevaluacion'], errors='coerce').mean():.1f} / 5")
+    cont = d["nivel"].value_counts()
+    st.markdown(" · ".join(f"**{n}**: {int(cont.get(n, 0))}" for n in ["Rookie", "Explorer", "Warrior"]))
+    cols = ["nombre", "carrera", "puntaje", "nivel", *dg.SECCIONES.values(), "autoevaluacion", "fecha"]
+    st.dataframe(d.sort_values("puntaje", ascending=False)[cols], hide_index=True, width="stretch")
+    st.download_button("Descargar CSV", d[cols].to_csv(index=False).encode("utf-8-sig"),
+                       file_name="diagnostico_ingles_ii.csv", mime="text/csv")
+    st.markdown("##### Preguntas más difíciles para el grupo")
+    pq = pd.DataFrame(dg.aciertos_por_pregunta(d["respuestas"].tolist()),
+                      columns=["#", "Sección", "Pregunta", "Respuesta correcta", "% aciertos"])
+    pq["Sección"] = pq["Sección"].map(dg.SECCIONES)
+    st.dataframe(pq.sort_values("% aciertos"), hide_index=True, width="stretch")
 
 
 # ---------- vista del docente ----------
@@ -351,7 +438,7 @@ def view_admin():
     alumnos, xp, cfg = load()
     header()
     st.caption(f"Modo docente · parcial {parcial_actual(cfg)}")
-    t1, t2, t3, t4, t5 = st.tabs(["🎮 Clase", "🏆 Ranking", "👥 Alumnos", "📝 Calificaciones", "⚙️ Cierre y ajustes"])
+    t1, t2, t3, t4, t5, t6 = st.tabs(["🎮 Clase", "🏆 Ranking", "👥 Alumnos", "📝 Calificaciones", "⚙️ Cierre y ajustes", "🧪 Diagnóstico"])
     with t1:
         panel_clase(alumnos, xp, cfg)
     with t2:
@@ -364,12 +451,18 @@ def view_admin():
         panel_cierre(alumnos, xp, cfg)
         st.divider()
         panel_ajustes(cfg)
+    with t6:
+        panel_diagnostico()
     if st.sidebar.button("Salir del modo docente"):
         st.session_state.pop("admin", None)
         st.rerun()
 
 
 def main():
+    if st.query_params.get("quest") == "diagnostic" and not st.session_state.get("admin"):
+        header()
+        quest_diagnostico()
+        return
     if st.session_state.get("admin"):
         view_admin()
         return
