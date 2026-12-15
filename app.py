@@ -388,7 +388,7 @@ def panel_misiones(alumnos):
             columns={"preguntas_n": "preguntas", "entregas_n": "entregas"}), hide_index=True, width="stretch")
 
     st.markdown("##### ✏️ Crear o editar una misión")
-    opciones = ["nueva"] + mis.sort_values("numero")["id"].tolist()
+    opciones = mis.sort_values("numero")["id"].tolist() + ["nueva"]
     mid = st.selectbox("Misión", opciones, format_func=lambda i: "➕ Nueva misión" if i == "nueva" else
                        f"Mission {int(mis.set_index('id').at[i, 'numero'])} · {mis.set_index('id').at[i, 'titulo']}")
     cur = ({"numero": int(mis["numero"].max()) + 1 if not mis.empty else 1, "titulo": "", "parcial": "1", "url": "",
