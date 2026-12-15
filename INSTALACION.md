@@ -42,3 +42,23 @@ Nota: la app se duerme si nadie la abre en varios días; ábrela 5 minutos antes
 - Los alumnos lo contestan en la pestaña **🧪 Quest 0** del tablero, o directo con la liga `TU-LIGA/?quest=diagnostic` (la del código QR).
 - En modo docente, pestaña **🧪 Diagnóstico**: QR para descargar, resultados por alumno (puntaje, nivel Rookie/Explorer/Warrior, aciertos por sección), promedio del grupo y las preguntas que más fallaron. Las respuestas se guardan en la hoja `diagnostico` de tu Google Sheet (se crea sola).
 - Si después de actualizar ves un error, en Streamlit: Manage app → ⋮ → Reboot app.
+
+## 🎧 Listening Missions (tarea semanal, 15%)
+
+**Modo docente → pestaña 🎧 Missions**
+
+1. La primera vez, clic en **Cargar las 8 misiones de la guía**. Quedan cerradas; la Mission 1 ya trae preguntas que sirven para cualquier canción con verbos en pasado.
+2. Elige la misión, pega la **liga de YouTube** (se ve dentro del tablero; otra liga, como Drive, aparece como botón), revisa las preguntas y marca **Abierta**. Guarda.
+3. Formato de preguntas:
+   ```
+   ? Pregunta abierta (la revisas tú)
+   * Pregunta de opción múltiple (se califica sola)
+   + opción correcta
+   - opción incorrecta
+   ```
+4. Comparte la **liga directa o el QR** que aparece abajo (`?quest=mission&m=1`). También pueden entrar por la pestaña 🎧 Missions de la vista pública.
+5. El alumno elige su nombre, ve el video y contesta. Solo puede entregar una vez.
+6. En **Revisar entregas** ves lo que contestó cada uno. En `abiertas_ok` pon cuántas abiertas están bien y marca `revisada` (o usa **Marcar todas las abiertas como bien**). Guarda.
+7. **Calificación de listening (15%)**: cada misión sobre 10, sin entrega = 0; cuentan solo las misiones abiertas o que ya tienen entregas. Descarga el CSV al cerrar el parcial.
+
+Las missions no dan XP (tienen su propio 15%). Las hojas `misiones` y `entregas` se crean solas en el Google Sheet. Tras el push, si aparece un error, **Reboot app**.

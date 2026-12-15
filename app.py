@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Tablero de XP · Inglés II (Tronco Común). App del curso (Streamlit)."""
 import html
+import json
 import uuid
 import datetime as dt
 from zoneinfo import ZoneInfo
@@ -10,6 +11,7 @@ import streamlit as st
 
 import storage as db
 import diagnostico as dg
+import misiones as ms
 from logic import (ACCIONES, ICONOS, META_DEFAULT, BONO_EQUIPO, BONO_CAMPEON, bonos_clan,
                    CLASES, CURAR, norm_clase, emoji_clase, puntos_con_clase, puede_curar, nivel, progreso, totales, clanes, logros, calificaciones)
 
@@ -195,14 +197,16 @@ def reglas():
 
 def view_publica():
     header()
-    t1, t2, t3, t4 = st.tabs(["🏆 Ranking", "👤 Mi perfil", "📜 Reglas", "🧪 Quest 0"])
+    t1, t2, t3, t4, t5 = st.tabs(["🏆 Ranking", "👤 Mi perfil", "🎧 Missions", "📜 Reglas", "🧪 Quest 0"])
     with t1:
         tablero_publico()
     with t2:
         mi_perfil()
     with t3:
-        reglas()
+        quest_misiones()
     with t4:
+        reglas()
+    with t5:
         quest_diagnostico()
 
 
@@ -288,6 +292,195 @@ def panel_diagnostico():
                       columns=["#", "Sección", "Pregunta", "Respuesta correcta", "% aciertos"])
     pq["Sección"] = pq["Sección"].map(dg.SECCIONES)
     st.dataframe(pq.sort_values("% aciertos"), hide_index=True, width="stretch")
+
+
+# ---------- Listening missions ----------
+def base_url():
+    return str(getattr(st.context, "url", "") or "").split("?")[0].rstrip("/")
+
+
+def quest_misiones():
+    st.markdown("#### 🎧 Listening Missions")
+    alumnos = db.read("alumnos")
+    mis = db.read("misiones")
+    abiertas = mis[mis["abierta"] == "1"].sort_values("numero")
+    if abiertas.empty:
+        st.info("No open missions right now. Check again after class!")
+        return
+    if alumnos.empty:
+        st.info("Todavía no hay alumnos registrados.")
+        return
+    nums = [int(n) for n in abiertas["numero"]]
+    try:
+        pedida = int(st.query_params.get("m", nums[0]))
+    except ValueError:
+        pedida = nums[0]
+    c1, c2 = st.columns(2)
+    num = c1.selectbox("Mission", nums, index=nums.index(pedida) if pedida in nums else 0,
+                       format_func=lambda n: f"Mission {n} · {abiertas[abiertas['numero'] == n].iloc[0]['titulo']}")
+    nombres = alumnos.sort_values("nombre")
+    aid = c2.selectbox("Your name", ["—"] + nombres["id"].tolist(),
+                       format_func=lambda i: "—" if i == "—" else alumnos.set_index("id").at[i, "nombre"])
+    m = abiertas[abiertas["numero"] == num].iloc[0]
+    qs = ms.preguntas(m)
+    st.markdown(f"**Mission {num}: {esc(m['titulo'])}**  \n{esc(m['instrucciones'])}")
+    if m["url"]:
+        if ms.es_youtube(m["url"]):
+            st.video(m["url"])
+        else:
+            st.markdown(f"[▶ Open the audio / video]({m['url']})")
+    if aid == "—":
+        st.caption("Choose your name to answer.")
+        return
+    ent = db.read("entregas")
+    prev = ent[(ent["mision"] == m["id"]) & (ent["alumno"] == aid)]
+    if not prev.empty:
+        e = prev.iloc[-1]
+        st.success("✅ Mission complete! Your answers were sent.")
+        if e["revisada"] == "1":
+            st.markdown(f"**Score: {int(e['puntaje'])} / {len(qs)}**")
+        else:
+            st.markdown(f"Multiple choice: **{int(e['auto'])}** correct · open answers: *pending review*")
+        return
+    with st.form(f"mis-{m['id']}"):
+        resp = []
+        for i, q in enumerate(qs):
+            if q["tipo"] == "mc":
+                resp.append(st.radio(f"**{i + 1}.** {q['q']}", range(len(q["opts"])), index=None,
+                                     format_func=lambda j, o=q["opts"]: o[j], key=f"mq{m['id']}{i}"))
+            else:
+                resp.append(st.text_area(f"**{i + 1}.** {q['q']}", key=f"mq{m['id']}{i}", height=80))
+        enviar = st.form_submit_button("SEND MISSION", type="primary", width="stretch")
+    if enviar:
+        faltan = [str(i + 1) for i, r in enumerate(resp) if r is None or (isinstance(r, str) and not r.strip())]
+        if faltan:
+            st.error("Te faltan las preguntas " + ", ".join(faltan) + ".")
+            return
+        auto = ms.auto_score(qs, resp)
+        db.append("entregas", {"id": uuid.uuid4().hex[:8], "fecha": now().strftime("%Y-%m-%d %H:%M"), "mision": m["id"],
+                               "alumno": aid, "respuestas": json.dumps([r.strip() if isinstance(r, str) else r for r in resp], ensure_ascii=False),
+                               "auto": auto, "abiertas_ok": 0, "puntaje": auto,
+                               "revisada": "0" if ms.n_abiertas(qs) else "1"})
+        st.rerun()
+
+
+def panel_misiones(alumnos):
+    mis = db.read("misiones")
+    ent = db.read("entregas")
+    if mis.empty:
+        st.info("Todavía no hay misiones. Carga las 8 de la guía (quedan cerradas; las abres cuando les pongas el video).")
+        if st.button("Cargar las 8 misiones de la guía", type="primary"):
+            rows = []
+            for n, t, p, ins in ms.SUGERIDAS:
+                qs = ms.parse(ms.PLANTILLA_M1)[0] if n == 1 else []
+                rows.append({"id": uuid.uuid4().hex[:8], "numero": n, "titulo": t, "parcial": p, "url": "",
+                             "instrucciones": ins, "preguntas": json.dumps(qs, ensure_ascii=False), "abierta": "0"})
+            db.write("misiones", pd.DataFrame(rows))
+            st.rerun()
+    else:
+        cnt = ent.groupby("mision").size()
+        vis = mis.sort_values("numero").assign(
+            estado=lambda d: d["abierta"].map({"1": "🟢 abierta"}).fillna("🔒 cerrada"),
+            preguntas_n=lambda d: d.apply(lambda r: len(ms.preguntas(r)), axis=1),
+            video=lambda d: d["url"].map(lambda u: "✅" if u else "falta"),
+            entregas_n=lambda d: d["id"].map(cnt).fillna(0).astype(int))
+        st.dataframe(vis[["numero", "titulo", "parcial", "estado", "video", "preguntas_n", "entregas_n"]].rename(
+            columns={"preguntas_n": "preguntas", "entregas_n": "entregas"}), hide_index=True, width="stretch")
+
+    st.markdown("##### ✏️ Crear o editar una misión")
+    opciones = ["nueva"] + mis.sort_values("numero")["id"].tolist()
+    mid = st.selectbox("Misión", opciones, format_func=lambda i: "➕ Nueva misión" if i == "nueva" else
+                       f"Mission {int(mis.set_index('id').at[i, 'numero'])} · {mis.set_index('id').at[i, 'titulo']}")
+    cur = ({"numero": int(mis["numero"].max()) + 1 if not mis.empty else 1, "titulo": "", "parcial": "1", "url": "",
+            "instrucciones": "", "preguntas": "[]", "abierta": "0"} if mid == "nueva" else mis.set_index("id").loc[mid].to_dict())
+    k = f"ed-{mid}"
+    c1, c2, c3 = st.columns([1, 3, 1])
+    numero = c1.number_input("Número", 1, 30, int(cur["numero"]), key=k + "n")
+    titulo = c2.text_input("Título", cur["titulo"], key=k + "t")
+    parcial = c3.selectbox("Parcial", ["1", "2", "3"], index=["1", "2", "3"].index(str(cur["parcial"]) if str(cur["parcial"]) in "123" else "1"), key=k + "p")
+    url = st.text_input("Liga del video (YouTube) o del audio", cur["url"], key=k + "u",
+                        help="Si es de YouTube se ve dentro del tablero. Otra liga (Drive, etc.) aparece como botón.")
+    ins = st.text_input("Instrucciones para el alumno (en inglés)", cur["instrucciones"], key=k + "i")
+    txt = st.text_area("Preguntas", ms.to_text(ms.preguntas(cur)), height=220, key=k + "q",
+                       help="? pregunta abierta · * pregunta de opción múltiple · + opción correcta · - opción incorrecta")
+    st.caption("Formato: `? pregunta abierta` (la revisas tú) · `* pregunta de opción` seguida de `+ correcta` y `- incorrectas` (se califica sola).")
+    abierta = st.checkbox("Abierta (los alumnos la pueden contestar)", cur["abierta"] == "1", key=k + "a")
+    qs, errs = ms.parse(txt)
+    for e in errs:
+        st.error(e)
+    b1, b2 = st.columns(2)
+    if b1.button("Guardar misión", type="primary", disabled=bool(errs) or not titulo.strip() or not qs):
+        row = {"id": uuid.uuid4().hex[:8] if mid == "nueva" else mid, "numero": numero, "titulo": titulo.strip(),
+               "parcial": parcial, "url": url.strip(), "instrucciones": ins.strip(),
+               "preguntas": json.dumps(qs, ensure_ascii=False), "abierta": "1" if abierta else "0"}
+        otras = mis[mis["id"] != row["id"]]
+        db.write("misiones", pd.concat([otras, pd.DataFrame([row])], ignore_index=True).sort_values("numero"))
+        st.success("Misión guardada.")
+        st.rerun()
+    if mid != "nueva" and b2.button("Borrar misión"):
+        db.write("misiones", mis[mis["id"] != mid])
+        db.write("entregas", ent[ent["mision"] != mid])
+        st.rerun()
+    if mid != "nueva":
+        base = base_url()
+        link = st.text_input("Liga directa para los alumnos", f"{base}/?quest=mission&m={int(cur['numero'])}" if base else "", key=k + "l")
+        if link:
+            png = qr_png(link)
+            q1, q2 = st.columns([1, 3])
+            q1.image(png, width=160)
+            q2.download_button("Descargar QR (PNG)", png, file_name=f"qr_mission_{int(cur['numero'])}.png", mime="image/png", key=k + "qr")
+            q2.caption("Ponlo en la diapositiva Next Level o mándalo al grupo. También pueden entrar por la pestaña 🎧 Missions del tablero.")
+
+        st.markdown("##### ✅ Revisar entregas")
+        em = ent[ent["mision"] == mid]
+        qcur = ms.preguntas(cur)
+        na = ms.n_abiertas(qcur)
+        if em.empty:
+            st.info("Nadie ha entregado esta misión.")
+        else:
+            nom = alumnos.set_index("id")["nombre"].to_dict()
+            tab = ms.resumen_entregas(em, qcur, nom)
+            st.caption(f"Opción múltiple se califica sola (auto). En 'abiertas_ok' pon cuántas de las {na} preguntas abiertas están bien "
+                       "y marca 'revisada'. Puntaje = auto + abiertas_ok, sobre " + str(len(qcur)) + ".")
+            ed = st.data_editor(tab, hide_index=True, width="stretch", key=k + "rev",
+                                disabled=[c for c in tab.columns if c not in ("abiertas_ok", "revisada")],
+                                column_config={"id": None,
+                                               "abiertas_ok": st.column_config.NumberColumn("abiertas_ok", min_value=0, max_value=na, step=1),
+                                               "revisada": st.column_config.CheckboxColumn("revisada")})
+            c1, c2 = st.columns(2)
+            if c1.button("Guardar revisión", type="primary"):
+                upd = ed.set_index("id")
+                e2 = ent.copy()
+                sel = e2["id"].isin(upd.index)
+                e2.loc[sel, "abiertas_ok"] = e2.loc[sel, "id"].map(upd["abiertas_ok"]).astype(float).clip(0, na)
+                e2.loc[sel, "revisada"] = e2.loc[sel, "id"].map(upd["revisada"]).map(lambda v: "1" if v else "0")
+                e2.loc[sel, "puntaje"] = e2.loc[sel, "auto"].astype(float) + e2.loc[sel, "abiertas_ok"].astype(float)
+                db.write("entregas", e2)
+                st.success("Revisión guardada.")
+                st.rerun()
+            if na and c2.button("Marcar todas las abiertas como bien"):
+                e2 = ent.copy()
+                sel = e2["mision"] == mid
+                e2.loc[sel, "abiertas_ok"] = na
+                e2.loc[sel, "revisada"] = "1"
+                e2.loc[sel, "puntaje"] = e2.loc[sel, "auto"].astype(float) + na
+                db.write("entregas", e2)
+                st.rerun()
+
+    st.markdown("##### 📝 Calificación de listening (15%)")
+    if mis.empty or alumnos.empty:
+        return
+    p = st.selectbox("Parcial ", ["1", "2", "3"], key="mis-parcial")
+    cal, cols = ms.calificaciones(alumnos, mis, ent, p)
+    if not cols:
+        st.info("Todavía no has dejado misiones en este parcial (cuentan las abiertas o las que ya tienen entregas).")
+        return
+    st.caption("Cada misión sobre 10 (sin entrega = 0). Listening (15) = promedio de las misiones ya dejadas del parcial × 1.5. "
+               "Las cerradas que nadie entregó no cuentan.")
+    out = cal[["nombre", "clan", *cols, "listening_15"]]
+    st.dataframe(out, hide_index=True, width="stretch")
+    st.download_button("Descargar CSV", out.to_csv(index=False).encode("utf-8-sig"),
+                       file_name=f"listening_parcial_{p}.csv", mime="text/csv")
 
 
 # ---------- vista del docente ----------
@@ -438,7 +631,8 @@ def view_admin():
     alumnos, xp, cfg = load()
     header()
     st.caption(f"Modo docente · parcial {parcial_actual(cfg)}")
-    t1, t2, t3, t4, t5, t6 = st.tabs(["🎮 Clase", "🏆 Ranking", "👥 Alumnos", "📝 Calificaciones", "⚙️ Cierre y ajustes", "🧪 Diagnóstico"])
+    t1, t2, t3, t4, t5, t6, t7 = st.tabs(["🎮 Clase", "🏆 Ranking", "👥 Alumnos", "📝 Calificaciones", "⚙️ Cierre y ajustes",
+                                          "🎧 Missions", "🧪 Diagnóstico"])
     with t1:
         panel_clase(alumnos, xp, cfg)
     with t2:
@@ -452,6 +646,8 @@ def view_admin():
         st.divider()
         panel_ajustes(cfg)
     with t6:
+        panel_misiones(alumnos)
+    with t7:
         panel_diagnostico()
     if st.sidebar.button("Salir del modo docente"):
         st.session_state.pop("admin", None)
@@ -462,6 +658,10 @@ def main():
     if st.query_params.get("quest") == "diagnostic" and not st.session_state.get("admin"):
         header()
         quest_diagnostico()
+        return
+    if st.query_params.get("quest") == "mission" and not st.session_state.get("admin"):
+        header()
+        quest_misiones()
         return
     if st.session_state.get("admin"):
         view_admin()
