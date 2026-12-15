@@ -25,8 +25,8 @@ Funciona igual que la app del Reto de Bolsa: vive gratis en **Streamlit Communit
 - Los alumnos abren la misma liga en su celular, sin cuenta: ven el ranking y en **Mi perfil** buscan su nombre para ver su nivel, sus logros y su historial.
 
 ## Al cerrar cada parcial
-- **Calificaciones**: elige el parcial y descarga el CSV con la participación sobre 20 (XP ÷ meta, con tope).
-- **Ajustes**: cambia el parcial en curso a 2 (y luego a 3). El ranking "Todo el curso" sigue sumando todo.
+- **Cierre y ajustes > Cerrar el parcial**: revisa la lista de bonos de clan (equipo y campeón), presiona "Dar bonos y cerrar parcial" y el tablero pasa solo al siguiente parcial. Descarga las calificaciones DESPUÉS de cerrar, para que incluyan los bonos. El ranking "Todo el curso" sigue sumando todo.
+- **Calificaciones**: (después de cerrar) elige el parcial y descarga el CSV con la participación sobre 20 (XP ÷ meta, con tope).
 
 ## Probar en tu computadora (opcional)
 ```

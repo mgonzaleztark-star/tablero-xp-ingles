@@ -11,7 +11,9 @@ ACCIONES = [
     ("Replay", 15),
     ("Penalización", -10),
 ]
-ICONOS = {"Participación": "💬", "Boss battle": "⚔️", "Ganó reto": "🏆", "Exit ticket": "🎟️",
+BONO_EQUIPO = ("Bono de equipo", 10, 60)   # (motivo, XP, mínimo de cada integrante)
+BONO_CAMPEON = ("Clan campeón", 10)
+ICONOS = {"Bono de equipo": "🤝", "Clan campeón": "🛡️", "Participación": "💬", "Boss battle": "⚔️", "Ganó reto": "🏆", "Exit ticket": "🎟️",
           "Replay": "🎤", "Penalización": "💔"}
 
 NIVELES = [(0, "Rookie"), (100, "Explorer"), (250, "Warrior"), (450, "Hero"), (700, "Legend")]
@@ -85,3 +87,28 @@ def calificaciones(alumnos, xp, parcial, meta=META_DEFAULT):
     t = totales(alumnos, xp, parcial)
     t["participacion_20"] = (t["xp"].clip(lower=0) / float(meta)).clip(upper=1).mul(PESO).round(1)
     return t.sort_values(["clan", "nombre"]).reset_index(drop=True)
+
+
+def bonos_clan(alumnos, xp, parcial):
+    """Bonos al cerrar un parcial. Devuelve lista de (alumno_id, motivo, puntos, clan).
+    Se calculan con el XP del parcial SIN contar bonos, y no se repiten si ya se dieron."""
+    parcial = str(parcial)
+    motivos_bono = {BONO_EQUIPO[0], BONO_CAMPEON[0]}
+    xp_p = xp[xp["parcial"] == parcial]
+    ya = set(zip(xp_p["alumno"], xp_p["motivo"]))
+    base = xp[~xp["motivo"].isin(motivos_bono)]
+    tot = totales(alumnos, base, parcial)
+    out = []
+    if tot.empty:
+        return out
+    motivo, pts, minimo = BONO_EQUIPO
+    for clan, g in tot.groupby("clan"):
+        if len(g) and (g["xp"] >= minimo).all():
+            out += [(a, motivo, pts, clan) for a in g["id"] if (a, motivo) not in ya]
+    cl = clanes(tot)
+    if not cl.empty and cl["xp"].max() > 0:
+        top = cl[cl["xp"] == cl["xp"].max()]["clan"].tolist()
+        motivo, pts = BONO_CAMPEON
+        for clan in top:
+            out += [(a, motivo, pts, clan) for a in tot[tot["clan"] == clan]["id"] if (a, motivo) not in ya]
+    return out

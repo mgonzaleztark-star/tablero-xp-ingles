@@ -9,7 +9,7 @@ import pandas as pd
 import streamlit as st
 
 import storage as db
-from logic import (ACCIONES, ICONOS, META_DEFAULT, nivel, progreso, totales, clanes, logros, calificaciones)
+from logic import (ACCIONES, ICONOS, META_DEFAULT, BONO_EQUIPO, BONO_CAMPEON, bonos_clan, nivel, progreso, totales, clanes, logros, calificaciones)
 
 TZ = ZoneInfo("America/Mexico_City")
 st.set_page_config(page_title="English II · XP Board", page_icon="🎮", layout="wide")
@@ -167,6 +167,8 @@ def reglas():
 
 **Regla de oro:** el XP premia *intentar* en inglés, no hacerlo perfecto. Solo se pierden puntos por no participar en el Boss battle o por hablar en español durante él.
 
+**Tu clan también cuenta:** al cerrar cada parcial, si todos los de tu clan llegan a 60 XP, cada uno gana +10 (🤝 Bono de equipo). El clan con más XP del parcial gana otros +10 cada uno (🛡️ Clan campeón). ¡Ayuda a tus compañeros a participar!
+
 **Tu calificación:** el XP de cada parcial vale el 20% de participación. Con la meta del parcial tienes el 20% completo.
 """)
 
@@ -269,6 +271,29 @@ def panel_calif(alumnos, xp, cfg):
                        file_name=f"participacion_parcial_{p}.csv", mime="text/csv")
 
 
+def panel_cierre(alumnos, xp, cfg):
+    p = parcial_actual(cfg)
+    st.markdown(f"##### 🏁 Cerrar el parcial {p}")
+    st.caption(f"Bono de equipo: +{BONO_EQUIPO[1]} XP a cada integrante si TODOS en su clan llegan a {BONO_EQUIPO[2]} XP en el parcial. "
+               f"Clan campeón: +{BONO_CAMPEON[1]} XP a cada integrante del clan con más XP. Se calculan sin contar bonos y no se repiten.")
+    b = bonos_clan(alumnos, xp, p)
+    if not b:
+        st.info("No hay bonos pendientes para este parcial.")
+    else:
+        nom = alumnos.set_index("id")["nombre"]
+        st.dataframe(pd.DataFrame([(c, nom.get(a, a), m, pt) for a, m, pt, c in b], columns=["clan", "alumno", "bono", "XP"]),
+                     hide_index=True, width="stretch")
+    sig = st.checkbox("Después, pasar al siguiente parcial", value=p != "3")
+    if st.button("Dar bonos y cerrar parcial", type="primary"):
+        fecha = now().strftime("%Y-%m-%d %H:%M")
+        for a, m, pt, _ in b:
+            db.append("xp", {"id": uuid.uuid4().hex[:10], "fecha": fecha, "alumno": a, "puntos": pt, "motivo": m, "parcial": p})
+        if sig and p in ("1", "2"):
+            set_cfg(parcial=str(int(p) + 1))
+        st.success(f"{len(b)} bonos entregados.")
+        st.rerun()
+
+
 def panel_ajustes(cfg):
     p = st.selectbox("Parcial en curso (el XP nuevo se guarda en este)", ["1", "2", "3"],
                      index=["1", "2", "3"].index(parcial_actual(cfg)))
@@ -284,7 +309,7 @@ def view_admin():
     alumnos, xp, cfg = load()
     header()
     st.caption(f"Modo docente · parcial {parcial_actual(cfg)}")
-    t1, t2, t3, t4, t5 = st.tabs(["🎮 Clase", "🏆 Ranking", "👥 Alumnos", "📝 Calificaciones", "⚙️ Ajustes"])
+    t1, t2, t3, t4, t5 = st.tabs(["🎮 Clase", "🏆 Ranking", "👥 Alumnos", "📝 Calificaciones", "⚙️ Cierre y ajustes"])
     with t1:
         panel_clase(alumnos, xp, cfg)
     with t2:
@@ -294,6 +319,8 @@ def view_admin():
     with t4:
         panel_calif(alumnos, xp, cfg)
     with t5:
+        panel_cierre(alumnos, xp, cfg)
+        st.divider()
         panel_ajustes(cfg)
     if st.sidebar.button("Salir del modo docente"):
         st.session_state.pop("admin", None)
