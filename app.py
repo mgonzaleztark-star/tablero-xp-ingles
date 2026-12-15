@@ -50,7 +50,12 @@ def esc(s):
 # ---------- datos ----------
 def load():
     cfg = {r["clave"]: r["valor"] for _, r in db.read("config").iterrows()}
-    return db.read("alumnos"), db.read("xp"), cfg
+    alumnos = db.read("alumnos").copy()
+    for c in ("id", "nombre", "clan", "clase"):  # hojas viejas sin la columna clase
+        if c not in alumnos.columns:
+            alumnos[c] = ""
+    alumnos["clase"] = alumnos["clase"].fillna("").astype(str)
+    return alumnos, db.read("xp"), cfg
 
 
 def set_cfg(**kw):
