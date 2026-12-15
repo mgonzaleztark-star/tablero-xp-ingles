@@ -10,7 +10,7 @@ import pandas as pd
 import streamlit as st
 
 TABLES = {
-    "alumnos": ["id", "nombre", "clan"],
+    "alumnos": ["id", "nombre", "clan", "clase"],
     "xp": ["id", "fecha", "alumno", "puntos", "motivo", "parcial"],
     "config": ["clave", "valor"],
 }

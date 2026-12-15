@@ -14,7 +14,8 @@ Funciona igual que la app del Reto de Bolsa: vive gratis en **Streamlit Communit
 
 ## 3. Antes del Level 1 (15 de enero)
 - Abre la app, escribe tu contraseña en la barra lateral (en el celular, la flecha `>>` de arriba a la izquierda) y entra al **modo docente**.
-- Pestaña **Alumnos**: pega la lista, una línea por alumno: `Nombre Apellido, Clan`. Si los clanes aún no tienen nombre, ponles 1 a 6 y luego los cambias en la tabla.
+- Pestaña **Alumnos**: pega la lista, una línea por alumno: `Nombre Apellido, Clan, Clase` (clase: Ranger, Mage, Bard, Knight o Healer; también acepta arquero, mago, bardo, caballero, sanador). Si los clanes aún no tienen nombre, ponles 1 a 6 y luego los cambias en la tabla; la clase también se puede cambiar en la tabla.
+- **Clases**: el bono se aplica solo al dar puntos (Ranger: Replay +20; Mage: Exit ticket +8; Bard: Participación +12; Knight: su primera penalización del parcial vale 0). El Healer tiene un panel en la pestaña Clase: elige al Healer y a un compañero de su clan y presiona "+10 XP" (una vez por parcial). Tu hoja de Google actual sirve: la columna `clase` se agrega sola.
 - Pestaña **Ajustes**: parcial en curso = 1, meta = 120 XP.
 
 ## En clase

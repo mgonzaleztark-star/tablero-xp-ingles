@@ -9,7 +9,8 @@ import pandas as pd
 import streamlit as st
 
 import storage as db
-from logic import (ACCIONES, ICONOS, META_DEFAULT, BONO_EQUIPO, BONO_CAMPEON, bonos_clan, nivel, progreso, totales, clanes, logros, calificaciones)
+from logic import (ACCIONES, ICONOS, META_DEFAULT, BONO_EQUIPO, BONO_CAMPEON, bonos_clan,
+                   CLASES, CURAR, norm_clase, emoji_clase, puntos_con_clase, puede_curar, nivel, progreso, totales, clanes, logros, calificaciones)
 
 TZ = ZoneInfo("America/Mexico_City")
 st.set_page_config(page_title="English II · XP Board", page_icon="🎮", layout="wide")
@@ -69,11 +70,18 @@ def meta(cfg):
         return float(META_DEFAULT)
 
 
-def dar_xp(ids, motivo, puntos, parcial):
+def dar_xp(ids, motivo, puntos, parcial, con_clase=True):
+    """Registra XP. Si con_clase, aplica la habilidad de la clase de cada alumno."""
     fecha = now().strftime("%Y-%m-%d %H:%M")
+    alumnos, xp, _ = load()
+    clase = alumnos.set_index("id")["clase"] if not alumnos.empty else {}
     for a in ids:
+        pts, mot = puntos, motivo
+        if con_clase:
+            mine = xp[(xp["alumno"] == a) & (xp["parcial"] == str(parcial))]
+            pts, mot = puntos_con_clase(motivo, puntos, clase.get(a, ""), mine)
         db.append("xp", {"id": uuid.uuid4().hex[:10], "fecha": fecha, "alumno": a,
-                         "puntos": puntos, "motivo": motivo, "parcial": parcial})
+                         "puntos": pts, "motivo": mot, "parcial": parcial})
 
 
 # ---------- piezas visuales ----------
@@ -82,8 +90,8 @@ def card_jugador(i, r):
     cls = {0: "top1", 1: "top2", 2: "top3"}.get(i, "")
     falta = f"{sig - r['xp']} XP para el siguiente nivel" if sig else "Nivel máximo"
     return f"""<div class="card {cls}"><div class="row"><span class="rank">#{i+1}</span>
-      <div><span class="name">{esc(r['nombre'])}</span><span class="lvl">LV{num} {nom.upper()}</span>
-      <div class="meta">{esc(r['clan'])} · {falta}</div></div>
+      <div><span class="name">{emoji_clase(r.get('clase', ''))} {esc(r['nombre'])}</span><span class="lvl">LV{num} {nom.upper()}</span>
+      <div class="meta">{esc(r['clan'])}{(' · ' + esc(norm_clase(r.get('clase', '')))) if norm_clase(r.get('clase', '')) else ''} · {falta}</div></div>
       <span class="xp">{int(r['xp'])} XP</span></div>
       <div class="bar"><div style="width:{progreso(r['xp'])*100:.0f}%"></div></div></div>"""
 
@@ -154,13 +162,19 @@ def mi_perfil():
     h = xp[xp["alumno"] == r["id"]].sort_values("fecha", ascending=False)
     if not h.empty:
         st.markdown("**Historial**")
-        st.dataframe(h.assign(accion=h["motivo"].map(lambda m: f"{ICONOS.get(m, '⭐')} {m}"))[
+        st.dataframe(h.assign(accion=h["motivo"].map(lambda m: f"{next((v for k, v in ICONOS.items() if str(m).startswith(k)), '⭐')} {m}"))[
             ["fecha", "accion", "puntos", "parcial"]], hide_index=True, width="stretch")
 
 
 def reglas():
     st.markdown("#### Cómo se gana XP")
     st.dataframe(pd.DataFrame([(f"{ICONOS[a]} {a}", f"{p:+d}") for a, p in ACCIONES], columns=["Acción", "XP"]),
+                 hide_index=True, width="stretch")
+    st.markdown("""
+**Clases (cada jugador elige una en el Level 1):**
+
+""")
+    st.dataframe(pd.DataFrame([(f"{e} {n}", h, d) for e, n, h, d in CLASES.values()], columns=["Class", "Ability", "Effect"]),
                  hide_index=True, width="stretch")
     st.markdown("""
 **Niveles:** Rookie (0) · Explorer (100) · Warrior (250) · Hero (450) · Legend (700)
@@ -205,18 +219,18 @@ def panel_clase(alumnos, xp, cfg):
     with c3:
         st.write("")
         if st.button(f"Dar {pts:+d}", type="primary", width="stretch", disabled=not sel):
-            dar_xp(sel, acc, pts, p)
+            dar_xp(sel, acc, pts, p)  # aplica habilidades de clase
             st.toast(f"{acc}: {pts:+d} XP a {len(sel)} alumno(s)")
             st.rerun()
     if clan != "Todos" and st.button(f"🏆 Todo el clan {clan} ganó el reto (+10 c/u)"):
-        dar_xp(grupo["id"].tolist(), "Ganó reto", 10, p)
+        dar_xp(grupo["id"].tolist(), "Ganó reto", 10, p, con_clase=False)
         st.toast(f"+10 XP a cada integrante de {clan}")
         st.rerun()
 
     st.markdown(f"##### 🎮 Uno por uno · parcial {p}")
     rapidas = [a for a in ACCIONES if a[0] in ("Participación", "Boss battle", "Exit ticket", "Replay", "Penalización")]
     for _, r in grupo.iterrows():
-        st.markdown(f"**{esc(r['nombre'])}** <span class='meta'>· {esc(r['clan'])} · {int(tot.at[r['id'], 'xp'])} XP</span>",
+        st.markdown(f"{emoji_clase(r.get('clase', ''))} **{esc(r['nombre'])}** <span class='meta'>· {esc(r['clan'])} · {int(tot.at[r['id'], 'xp'])} XP</span>",
                     unsafe_allow_html=True)
         with st.container(horizontal=True, gap="small"):
             for a, pt in rapidas:
@@ -224,6 +238,25 @@ def panel_clase(alumnos, xp, cfg):
                     dar_xp([r["id"]], a, pt, p)
                     st.toast(f"{r['nombre']}: {a} {pt:+d}")
                     st.rerun()
+
+    healers = grupo[grupo["clase"].map(norm_clase) == "Healer"]
+    if not healers.empty:
+        st.markdown("##### 💚 Heal (una vez por parcial)")
+        nomb = alumnos.set_index("id")["nombre"]
+        h1, h2, h3 = st.columns([2, 2, 1])
+        hid = h1.selectbox("Healer", healers["id"].tolist(), format_func=lambda i: nomb[i])
+        clan_h = alumnos.set_index("id").at[hid, "clan"]
+        mates = alumnos[(alumnos["clan"] == clan_h) & (alumnos["id"] != hid)]["id"].tolist()
+        tid = h2.selectbox("Compañero a curar", mates, format_func=lambda i: nomb[i]) if mates else None
+        ok = puede_curar(nomb[hid], xp, p)
+        with h3:
+            st.write("")
+            if st.button(f"+{CURAR[1]} XP", disabled=not (ok and tid), width="stretch"):
+                dar_xp([tid], f"{CURAR[0]} (de {nomb[hid]})", CURAR[1], p, con_clase=False)
+                st.toast(f"{nomb[hid]} curó a {nomb[tid]}: +{CURAR[1]} XP")
+                st.rerun()
+        if not ok:
+            st.caption(f"{nomb[hid]} ya usó su Heal en este parcial.")
 
     st.divider()
     if not xp.empty:
@@ -240,22 +273,26 @@ def panel_clase(alumnos, xp, cfg):
 
 
 def panel_alumnos(alumnos):
-    st.markdown("Pega la lista (una línea por alumno, **Nombre, Clan**) o edita la tabla. El ID se genera solo.")
-    txt = st.text_area("Agregar alumnos", placeholder="Ana López, Dragons\nLuis Pérez, Dragons\n...", height=140)
+    st.markdown("Pega la lista (una línea por alumno, **Nombre, Clan, Clase**) o edita la tabla. El ID se genera solo. "
+                "Clases: Ranger, Mage, Bard, Knight, Healer (también acepta arquero, mago, bardo, caballero, sanador).")
+    txt = st.text_area("Agregar alumnos", placeholder="Ana López, Dragons, Mage\nLuis Pérez, Dragons, Ranger\n...", height=140)
     if st.button("Agregar a la lista", disabled=not txt.strip()):
         nuevos = []
         for line in txt.strip().splitlines():
             parts = [x.strip() for x in line.split(",")]
             if parts and parts[0]:
-                nuevos.append({"id": uuid.uuid4().hex[:8], "nombre": parts[0], "clan": parts[1] if len(parts) > 1 else "Sin clan"})
+                nuevos.append({"id": uuid.uuid4().hex[:8], "nombre": parts[0], "clan": parts[1] if len(parts) > 1 else "Sin clan",
+                               "clase": norm_clase(parts[2]) if len(parts) > 2 else ""})
         db.write("alumnos", pd.concat([alumnos, pd.DataFrame(nuevos)], ignore_index=True))
         st.success(f"{len(nuevos)} alumnos agregados.")
         st.rerun()
     st.markdown("##### Lista actual (puedes cambiar nombre o clan)")
     ed = st.data_editor(alumnos, hide_index=True, width="stretch", disabled=["id"],
-                        num_rows="dynamic", key="ed_alumnos")
+                        num_rows="dynamic", key="ed_alumnos",
+                        column_config={"clase": st.column_config.SelectboxColumn("clase", options=[""] + list(CLASES))})
     if st.button("Guardar cambios de la lista"):
         ed = ed.copy()
+        ed["clase"] = ed["clase"].map(norm_clase)
         ed["id"] = ed["id"].fillna("").map(lambda v: v if str(v).strip() else uuid.uuid4().hex[:8])
         db.write("alumnos", ed[ed["nombre"].astype(str).str.strip() != ""])
         st.success("Lista guardada.")

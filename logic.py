@@ -13,8 +13,54 @@ ACCIONES = [
 ]
 BONO_EQUIPO = ("Bono de equipo", 10, 60)   # (motivo, XP, mínimo de cada integrante)
 BONO_CAMPEON = ("Clan campeón", 10)
-ICONOS = {"Bono de equipo": "🤝", "Clan campeón": "🛡️", "Participación": "💬", "Boss battle": "⚔️", "Ganó reto": "🏆", "Exit ticket": "🎟️",
+ICONOS = {"Curación": "💚", "Bono de equipo": "🤝", "Clan campeón": "🛡️", "Participación": "💬", "Boss battle": "⚔️", "Ganó reto": "🏆", "Exit ticket": "🎟️",
           "Replay": "🎤", "Penalización": "💔"}
+
+# Clases de personaje: (emoji, nombre en inglés, habilidad, descripción)
+CLASES = {
+    "Ranger": ("🏹", "Ranger", "Sharp Shot", "Replay = +20 XP (instead of +15)"),
+    "Mage": ("🧙", "Mage", "Wisdom", "Exit ticket = +8 XP (instead of +5)"),
+    "Bard": ("🎵", "Bard", "Inspiration", "Each participation = +12 XP (instead of +10)"),
+    "Knight": ("⚔️", "Knight", "Shield", "The first penalty of each term doesn't count"),
+    "Healer": ("💚", "Healer", "Heal", "Once per term: give +10 XP to a clanmate"),
+}
+ALIAS_CLASE = {"arquero": "Ranger", "archer": "Ranger", "mago": "Mage", "wizard": "Mage", "bardo": "Bard",
+               "caballero": "Knight", "guerrero": "Knight", "sanador": "Healer", "curandero": "Healer"}
+BONO_CLASE = {("Ranger", "Replay"): 20, ("Mage", "Exit ticket"): 8, ("Bard", "Participación"): 12}
+CURAR = ("Curación", 10)
+
+
+def norm_clase(x):
+    x = str(x or "").strip()
+    if not x:
+        return ""
+    for k in CLASES:
+        if x.lower() == k.lower():
+            return k
+    return ALIAS_CLASE.get(x.lower(), "")
+
+
+def emoji_clase(c):
+    c = norm_clase(c)
+    return CLASES[c][0] if c else ""
+
+
+def puntos_con_clase(motivo, puntos, clase, xp_alumno_parcial):
+    """Aplica la habilidad de la clase. Devuelve (puntos, motivo)."""
+    c = norm_clase(clase)
+    if (c, motivo) in BONO_CLASE:
+        return BONO_CLASE[(c, motivo)], f"{motivo} ({CLASES[c][2]})"
+    if c == "Knight" and motivo == "Penalización":
+        ya = xp_alumno_parcial["motivo"].astype(str).str.startswith("Penalización").any()
+        if not ya:
+            return 0, "Penalización (Shield)"
+    return puntos, motivo
+
+
+def puede_curar(nombre_healer, xp, parcial):
+    x = xp[(xp["parcial"] == str(parcial)) & (xp["motivo"].astype(str).str.startswith(CURAR[0]))]
+    return not (x["motivo"].astype(str) == f"{CURAR[0]} (de {nombre_healer})").any()
+
 
 NIVELES = [(0, "Rookie"), (100, "Explorer"), (250, "Warrior"), (450, "Hero"), (700, "Legend")]
 META_DEFAULT = 120   # XP por parcial para tener el 20% completo
@@ -60,11 +106,11 @@ def logros(alumno_id, alumnos, xp):
     """Lista de (emoji, nombre, descripción) que el alumno ya desbloqueó."""
     mine = xp[xp["alumno"] == alumno_id]
     out = []
-    if (mine["motivo"] == "Participación").any():
+    if mine["motivo"].astype(str).str.startswith("Participación").any():
         out.append(("🗣️", "First words", "Primera participación voluntaria"))
     if (mine["motivo"] == "Boss battle").sum() >= 5:
         out.append(("💬", "Chatterbox", "5 Boss battles completos"))
-    if (mine["motivo"] == "Replay").sum() >= 3:
+    if mine["motivo"].astype(str).str.startswith("Replay").sum() >= 3:
         out.append(("🎤", "Showtime", "Pasó 3 veces al Replay"))
     if (mine["motivo"] == "Ganó reto").sum() >= 3:
         out.append(("🏆", "Champion", "Su clan ganó 3 retos"))
